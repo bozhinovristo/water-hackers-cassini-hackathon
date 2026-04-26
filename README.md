@@ -1,4 +1,4 @@
-# Watershed CN Analyzer — FastAPI Backend
+# Axios FloodCast 
 
 Clips the Copernicus CORINE Land Cover 2018 raster to a watershed polygon
 and returns SCS Curve Number parameters (CN, Manning's n, S, Ia).
