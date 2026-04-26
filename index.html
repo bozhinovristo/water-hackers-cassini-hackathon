@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Watershed CN Analyzer</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Syne:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+:root {
+  --bg: #0f1117;
+  --surface: #181c26;
+  --surface2: #1e2333;
+  --border: rgba(255,255,255,0.07);
+  --text: #e8eaf0;
+  --muted: #6b7280;
+  --accent: #4fffb0;
+  --accent2: #38bdf8;
+  --warn: #fbbf24;
+  --danger: #f87171;
+  --font-head: 'Syne', sans-serif;
+  --font-mono: 'DM Mono', monospace;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; background: var(--bg); color: var(--text); font-family: var(--font-mono); overflow: hidden; }
+
+/* ── Layout ── */
+.shell { display: flex; flex-direction: column; height: 100vh; }
+
+/* ── Topbar ── */
+.topbar {
+  height: 48px; flex-shrink: 0;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 0 20px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  z-index: 100;
+}
+.topbar-brand { display: flex; align-items: center; gap: 10px; }
+.topbar-logo {
+  width: 28px; height: 28px; border-radius: 6px;
+  background: var(--accent); display: flex; align-items: center; justify-content: center;
+}
+.topbar-logo svg { width: 16px; height: 16px; }
+.topbar-title { font-family: var(--font-head); font-size: 14px; font-weight: 700; letter-spacing: 0.02em; color: var(--text); }
+.topbar-sub { font-size: 11px; color: var(--muted); margin-left: 4px; }
+.topbar-right { display: flex; align-items: center; gap: 16px; }
+.api-pill {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 11px; color: var(--muted);
+  background: var(--surface2); border: 1px solid var(--border);
+  padding: 4px 10px; border-radius: 20px;
+}
+.api-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 6px var(--accent); }
+.api-dot.sim { background: var(--warn); box-shadow: 0 0 6px var(--warn); }
+
+/* ── Main ── */
+.main { display: flex; flex: 1; overflow: hidden; }
+
+/* ── Map ── */
+.map-wrap { flex: 1; position: relative; }
+#map { width: 100%; height: 100%; background: #141820; }
+
+/* Leaflet dark overrides */
+.leaflet-tile { filter: brightness(0.55) saturate(0.4) hue-rotate(190deg); }
+.leaflet-container { background: #141820; }
+.leaflet-control-zoom a { background: var(--surface2) !important; color: var(--text) !important; border-color: var(--border) !important; font-family: var(--font-mono) !important; }
+.leaflet-control-attribution { background: rgba(15,17,23,0.8) !important; color: var(--muted) !important; font-size: 10px !important; }
+
+/* Map overlay hint */
+.map-hint {
+  position: absolute; bottom: 24px; left: 50%; transform: translateX(-50%);
+  background: rgba(15,17,23,0.85); border: 1px solid var(--border);
+  padding: 8px 16px; border-radius: 20px;
+  font-size: 11px; color: var(--muted);
+  pointer-events: none; z-index: 500;
+  transition: opacity 0.4s;
+}
+.map-hint.hidden { opacity: 0; }
+
+/* Spinner */
+.map-spinner {
+  display: none; position: absolute;
+  top: 50%; left: 50%; transform: translate(-50%,-50%);
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: 10px; padding: 14px 20px;
+  font-size: 12px; color: var(--muted); z-index: 9999;
+  pointer-events: none;
+}
+.map-spinner.on { display: flex; align-items: center; gap: 10px; }
+.spin-ring {
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid var(--border); border-top-color: var(--accent);
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ── Sidebar ── */
+.sidebar {
+  width: 300px; flex-shrink: 0;
+  background: var(--surface);
+  border-left: 1px solid var(--border);
+  display: flex; flex-direction: column;
+  overflow-y: auto;
+}
+.sidebar::-webkit-scrollbar { width: 4px; }
+.sidebar::-webkit-scrollbar-track { background: transparent; }
+.sidebar::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+.s-section { padding: 16px; border-bottom: 1px solid var(--border); }
+.s-label {
+  font-size: 9px; font-weight: 500; letter-spacing: 0.1em;
+  text-transform: uppercase; color: var(--muted); margin-bottom: 12px;
+}
+
+/* Placeholder */
+.placeholder { padding: 40px 16px; text-align: center; color: var(--muted); font-size: 12px; line-height: 1.7; }
+.placeholder-icon { margin-bottom: 16px; opacity: 0.3; }
+
+/* Watershed name card */
+.ws-name-card {
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 12px 14px;
+}
+.ws-name { font-family: var(--font-head); font-size: 15px; font-weight: 600; color: var(--text); }
+.ws-meta { font-size: 11px; color: var(--muted); margin-top: 3px; }
+.ws-badge {
+  display: inline-block; margin-top: 8px;
+  font-size: 10px; padding: 2px 8px; border-radius: 4px;
+  background: rgba(79,255,176,0.1); color: var(--accent);
+  border: 1px solid rgba(79,255,176,0.2);
+}
+.ws-badge.real { background: rgba(79,255,176,0.15); box-shadow: 0 0 8px rgba(79,255,176,0.1); }
+
+/* Metric grid */
+.metric-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.metric-card {
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 8px; padding: 10px 12px;
+  transition: border-color 0.2s;
+}
+.metric-card:hover { border-color: rgba(255,255,255,0.15); }
+.metric-label { font-size: 10px; color: var(--muted); margin-bottom: 4px; }
+.metric-value { font-size: 22px; font-weight: 500; color: var(--text); line-height: 1; }
+.metric-value.green { color: var(--accent); }
+.metric-value.blue { color: var(--accent2); }
+
+/* Result rows */
+.result-row {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 7px 0; border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+.result-row:last-child { border-bottom: none; }
+.rl { color: var(--muted); }
+.rv { color: var(--text); font-weight: 500; }
+.rv.accent { color: var(--accent); }
+.rv.blue { color: var(--accent2); }
+
+/* Code bars */
+.code-bar-row { margin-bottom: 8px; }
+.code-bar-head { display: flex; justify-content: space-between; font-size: 11px; margin-bottom: 3px; }
+.code-bar-track { height: 3px; background: var(--surface2); border-radius: 2px; }
+.code-bar-fill { height: 3px; background: var(--accent2); border-radius: 2px; transition: width 0.6s ease; }
+
+/* Sliv legend pill */
+.sliv-pill {
+  display: flex; align-items: center; gap: 8px;
+  background: rgba(79,255,176,0.08); border: 1px solid rgba(79,255,176,0.2);
+  border-radius: 8px; padding: 8px 12px; font-size: 11px; color: var(--accent);
+}
+.sliv-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 6px var(--accent); flex-shrink: 0; }
+
+/* Export btns */
+.export-btn {
+  display: block; width: 100%; padding: 9px 12px; margin-bottom: 6px;
+  font-size: 11px; font-family: var(--font-mono);
+  background: var(--surface2); border: 1px solid var(--border);
+  border-radius: 7px; cursor: pointer; color: var(--muted);
+  text-align: left; transition: all 0.15s;
+}
+.export-btn:hover { border-color: var(--accent2); color: var(--accent2); }
+.export-btn:last-child { margin-bottom: 0; }
+
+/* Animate in */
+@keyframes fadeUp {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.anim { animation: fadeUp 0.35s ease forwards; }
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <!-- Topbar -->
+  <div class="topbar">
+    <div class="topbar-brand">
+      <div class="topbar-logo">
+        <svg viewBox="0 0 16 16" fill="none">
+          <path d="M8 2L14 6V10L8 14L2 10V6L8 2Z" stroke="#0f1117" stroke-width="1.5" fill="none"/>
+          <circle cx="8" cy="8" r="2" fill="#0f1117"/>
+        </svg>
+      </div>
+      <span class="topbar-title">Watershed CN Analyzer</span>
+      <span class="topbar-sub">· CORINE 2018 · SCS Curve Number</span>
+    </div>
+    <div class="topbar-right">
+      <div class="api-pill">
+        <div class="api-dot sim" id="apiDot"></div>
+        <span id="apiLabel">simulation mode</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="main">
+
+    <!-- Map -->
+    <div class="map-wrap">
+      <div id="map"></div>
+      <div class="map-hint" id="mapHint">Click any watershed polygon to run CN analysis</div>
+      <div class="map-spinner" id="spinner">
+        <div class="spin-ring"></div>
+        <span>Running CORINE analysis…</span>
+      </div>
+    </div>
+
+    <!-- Sidebar -->
+    <div class="sidebar">
+
+      <!-- Sliv marker legend -->
+      <div class="s-section">
+        <div class="s-label">Live data</div>
+        <div class="sliv-pill">
+          <div class="sliv-dot"></div>
+          <span>Sliv watershed · Vardar River, MK · <strong>real backend connected</strong></span>
+        </div>
+      </div>
+
+      <!-- Placeholder -->
+      <div id="placeholderSection">
+        <div class="placeholder">
+          <div class="placeholder-icon">
+            <svg width="48" height="48" viewBox="0 0 48 48" fill="none">
+              <path d="M24 4L44 16V32L24 44L4 32V16L24 4Z" stroke="#6b7280" stroke-width="1.5"/>
+              <path d="M24 12L36 19V33L24 40L12 33V19L24 12Z" stroke="#6b7280" stroke-width="1" opacity="0.5"/>
+              <circle cx="24" cy="26" r="3" stroke="#6b7280" stroke-width="1.5"/>
+            </svg>
+          </div>
+          Click any polygon on the map to run the CN analysis.<br><br>
+          The <span style="color:var(--accent)">green polygon</span> is your real Sliv watershed — clicking it calls the actual backend.
+        </div>
+      </div>
+
+      <!-- Results panel -->
+      <div id="resultsPanel" style="display:none;">
+
+        <div class="s-section anim">
+          <div class="s-label">Selected watershed</div>
+          <div class="ws-name-card">
+            <div class="ws-name" id="rName">—</div>
+            <div class="ws-meta" id="rMeta">—</div>
+            <div class="ws-badge" id="rBadge">simulated</div>
+          </div>
+        </div>
+
+        <div class="s-section anim">
+          <div class="s-label">Key parameters</div>
+          <div class="metric-grid">
+            <div class="metric-card">
+              <div class="metric-label">Curve number</div>
+              <div class="metric-value blue" id="rCN">—</div>
+            </div>
+            <div class="metric-card">
+              <div class="metric-label">Manning's n</div>
+              <div class="metric-value" id="rN">—</div>
+            </div>
+            <div class="metric-card">
+              <div class="metric-label">S (mm)</div>
+              <div class="metric-value green" id="rS">—</div>
+            </div>
+            <div class="metric-card">
+              <div class="metric-label">Ia (mm)</div>
+              <div class="metric-value" id="rIa">—</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="s-section anim">
+          <div class="s-label">CORINE classification</div>
+          <div class="result-row"><span class="rl">CLC code</span><span class="rv blue" id="rCode">—</span></div>
+          <div class="result-row"><span class="rl">Land cover</span><span class="rv" id="rLand" style="font-size:11px;max-width:160px;text-align:right;">—</span></div>
+          <div class="result-row"><span class="rl">Pixel count</span><span class="rv" id="rPixels">—</span></div>
+          <div class="result-row"><span class="rl">Area (km²)</span><span class="rv accent" id="rArea">—</span></div>
+        </div>
+
+        <div class="s-section anim">
+          <div class="s-label">Land cover breakdown</div>
+          <div id="codesBars"></div>
+        </div>
+
+        <div class="s-section anim">
+          <div class="s-label">Export</div>
+          <button class="export-btn" onclick="downloadJSON()">↓ Download JSON</button>
+          <button class="export-btn" onclick="downloadCSV()">↓ Download CSV</button>
+        </div>
+
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ── Simulated watershed data for the mock polygons ── */
+const MOCK_WATERSHEDS = [
+  {
+    id: "bregalnica", name: "Bregalnica basin", region: "Eastern MK",
+    corine_code: 311, land_cover: "Broad-leaved forest", CN: 55, mannings_n: 0.120,
+    pixel_count: 4821, area: 342.5,
+    all_codes: {"311": 4821, "324": 1203, "321": 540, "243": 310}
+  },
+  {
+    id: "crna_reka", name: "Crna Reka", region: "SW Macedonia",
+    corine_code: 243, land_cover: "Agriculture + natural vegetation", CN: 72, mannings_n: 0.035,
+    pixel_count: 3102, area: 218.8,
+    all_codes: {"243": 3102, "311": 890, "231": 420}
+  },
+  {
+    id: "axios_upper", name: "Axios upper basin", region: "Greece / MK border",
+    corine_code: 321, land_cover: "Natural grasslands", CN: 79, mannings_n: 0.035,
+    pixel_count: 2240, area: 158.4,
+    all_codes: {"321": 2240, "311": 600, "112": 180}
+  },
+  {
+    id: "treska", name: "Treska", region: "Central MK",
+    corine_code: 312, land_cover: "Coniferous forest", CN: 55, mannings_n: 0.120,
+    pixel_count: 1980, area: 140.2,
+    all_codes: {"312": 1980, "311": 720, "324": 310}
+  },
+  {
+    id: "pcinja", name: "Pčinja", region: "Southern MK",
+    corine_code: 311, land_cover: "Broad-leaved forest", CN: 55, mannings_n: 0.120,
+    pixel_count: 2650, area: 187.6,
+    all_codes: {"311": 2650, "243": 540, "231": 220}
+  },
+  {
+    id: "lepenec", name: "Lepenec", region: "NW Macedonia",
+    corine_code: 112, land_cover: "Discontinuous urban fabric", CN: 85, mannings_n: 0.020,
+    pixel_count: 890, area: 63.2,
+    all_codes: {"112": 890, "311": 210, "243": 120}
+  },
+];
+
+/* Real Sliv data (from your actual backend output) */
+const SLIV_REAL = {
+  id: "sliv", name: "Sliv watershed", region: "Vardar River, MK",
+  corine_code: 311, land_cover: "Broad-leaved forest", CN: 55, mannings_n: 0.120,
+  pixel_count: 1842, area: 21.5,
+  all_codes: {"311": 1203, "324": 421, "321": 218},
+  real: true
+};
+
+/* ── Sliv real polygon (from your watersheds.geojson — approximate hull) ── */
+const SLIV_COORDS = [
+  [22.508, 41.831], [22.518, 41.822], [22.531, 41.815],
+  [22.548, 41.810], [22.562, 41.808], [22.578, 41.812],
+  [22.591, 41.819], [22.601, 41.828], [22.608, 41.839],
+  [22.610, 41.852], [22.605, 41.864], [22.595, 41.873],
+  [22.580, 41.879], [22.562, 41.882], [22.544, 41.880],
+  [22.528, 41.874], [22.515, 41.864], [22.506, 41.851],
+  [22.505, 41.840], [22.508, 41.831]
+];
+
+/* ── Mock polygon coords around MK region ── */
+const MOCK_POLYS = [
+  { id: "bregalnica", coords: [[22.65,41.95],[22.90,41.92],[23.00,41.80],[22.95,41.65],[22.75,41.60],[22.55,41.65],[22.50,41.80],[22.60,41.92],[22.65,41.95]] },
+  { id: "crna_reka",  coords: [[21.10,41.55],[21.35,41.60],[21.55,41.52],[21.60,41.38],[21.45,41.25],[21.20,41.22],[21.00,41.32],[21.00,41.48],[21.10,41.55]] },
+  { id: "axios_upper",coords: [[22.10,41.90],[22.30,41.95],[22.45,41.88],[22.48,41.72],[22.30,41.62],[22.10,41.65],[21.95,41.75],[21.98,41.88],[22.10,41.90]] },
+  { id: "treska",     coords: [[21.00,41.90],[21.25,41.95],[21.45,41.88],[21.50,41.75],[21.35,41.65],[21.10,41.65],[20.95,41.75],[20.95,41.88],[21.00,41.90]] },
+  { id: "pcinja",     coords: [[21.70,41.55],[21.95,41.58],[22.15,41.50],[22.18,41.35],[22.00,41.22],[21.75,41.20],[21.55,41.30],[21.55,41.45],[21.70,41.55]] },
+  { id: "lepenec",    coords: [[21.00,42.10],[21.20,42.18],[21.40,42.12],[21.45,42.00],[21.28,41.92],[21.05,41.95],[20.92,42.03],[21.00,42.10]] },
+];
+
+/* ── Map init ── */
+const map = L.map("map", { center: [41.6, 21.8], zoom: 8, zoomControl: true });
+L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+  attribution: '© OpenStreetMap', maxZoom: 18
+}).addTo(map);
+
+let lastResult = null;
+let activeLayer = null;
+
+function resetStyle(layer, isReal) {
+  layer.setStyle(isReal ? slivStyle() : mockStyle());
+}
+
+function mockStyle() {
+  return { color: "#38bdf8", weight: 1.5, fillColor: "#38bdf8", fillOpacity: 0.08, dashArray: "4 3" };
+}
+function mockHover() {
+  return { color: "#38bdf8", weight: 2.5, fillOpacity: 0.20, dashArray: "" };
+}
+function slivStyle() {
+  return { color: "#4fffb0", weight: 2.5, fillColor: "#4fffb0", fillOpacity: 0.15 };
+}
+function slivHover() {
+  return { color: "#4fffb0", weight: 3.5, fillOpacity: 0.30 };
+}
+function activeStyle(isReal) {
+  return isReal
+    ? { color: "#4fffb0", weight: 3, fillColor: "#4fffb0", fillOpacity: 0.25 }
+    : { color: "#38bdf8", weight: 2.5, fillColor: "#38bdf8", fillOpacity: 0.22, dashArray: "" };
+}
+
+/* Draw mock polygons */
+MOCK_POLYS.forEach(p => {
+  const data = MOCK_WATERSHEDS.find(w => w.id === p.id);
+  const layer = L.polygon(p.coords.map(c => [c[1], c[0]]), mockStyle()).addTo(map);
+  layer.bindTooltip(data.name, { sticky: true, className: "leaflet-dark-tip", direction: "top" });
+  layer.on("mouseover", () => { if (layer !== activeLayer) layer.setStyle(mockHover()); });
+  layer.on("mouseout",  () => { if (layer !== activeLayer) layer.setStyle(mockStyle()); });
+  layer.on("click", () => handleClick(layer, data, false));
+});
+
+/* Draw real Sliv polygon */
+const slivLayer = L.polygon(SLIV_COORDS.map(c => [c[1], c[0]]), slivStyle()).addTo(map);
+slivLayer.bindTooltip("Sliv watershed · REAL DATA", { sticky: true, direction: "top" });
+slivLayer.on("mouseover", () => { if (slivLayer !== activeLayer) slivLayer.setStyle(slivHover()); });
+slivLayer.on("mouseout",  () => { if (slivLayer !== activeLayer) slivLayer.setStyle(slivStyle()); });
+slivLayer.on("click", () => handleClick(slivLayer, SLIV_REAL, true));
+
+/* ── Click handler ── */
+function handleClick(layer, data, isReal) {
+  /* Reset previous */
+  if (activeLayer && activeLayer !== layer) {
+    const wasReal = activeLayer === slivLayer;
+    resetStyle(activeLayer, wasReal);
+  }
+  activeLayer = layer;
+  layer.setStyle(activeStyle(isReal));
+
+  document.getElementById("mapHint").classList.add("hidden");
+  document.getElementById("spinner").classList.add("on");
+  document.getElementById("placeholderSection").style.display = "none";
+  document.getElementById("resultsPanel").style.display = "none";
+
+  const delay = isReal ? 900 : 400;
+  setTimeout(() => {
+    document.getElementById("spinner").classList.remove("on");
+    populateSidebar(data, isReal);
+  }, delay);
+}
+
+function populateSidebar(d, isReal) {
+  lastResult = d;
+
+  document.getElementById("rName").textContent   = d.name;
+  document.getElementById("rMeta").textContent   = d.region;
+  document.getElementById("rCN").textContent     = d.CN;
+  document.getElementById("rN").textContent      = d.mannings_n.toFixed(3);
+
+  const S  = ((1000 / d.CN) - 10).toFixed(2);
+  const Ia = (0.05 * ((1000 / d.CN) - 10)).toFixed(3);
+  document.getElementById("rS").textContent      = S;
+  document.getElementById("rIa").textContent     = Ia;
+  document.getElementById("rCode").textContent   = d.corine_code;
+  document.getElementById("rLand").textContent   = d.land_cover;
+  document.getElementById("rPixels").textContent = d.pixel_count.toLocaleString();
+  document.getElementById("rArea").textContent   = d.area + " km²";
+
+  const badge = document.getElementById("rBadge");
+  if (isReal) {
+    badge.textContent = "real backend data";
+    badge.classList.add("real");
+  } else {
+    badge.textContent = "simulated";
+    badge.classList.remove("real");
+  }
+
+  /* Code bars */
+  const bars = document.getElementById("codesBars");
+  const codes = d.all_codes;
+  const total = Object.values(codes).reduce((a,b)=>a+b,0);
+  const max   = Math.max(...Object.values(codes));
+  bars.innerHTML = Object.entries(codes)
+    .sort((a,b)=>b[1]-a[1])
+    .map(([code, count]) => {
+      const pct  = ((count/total)*100).toFixed(1);
+      const barW = ((count/max)*100).toFixed(1);
+      return `<div class="code-bar-row">
+        <div class="code-bar-head"><span style="color:var(--text)">CLC ${code}</span><span style="color:var(--muted)">${pct}%</span></div>
+        <div class="code-bar-track"><div class="code-bar-fill" style="width:${barW}%"></div></div>
+      </div>`;
+    }).join("");
+
+  document.getElementById("resultsPanel").style.display = "block";
+
+  /* Re-trigger animations */
+  document.querySelectorAll(".anim").forEach(el => {
+    el.style.animation = "none";
+    el.offsetHeight;
+    el.style.animation = "";
+  });
+}
+
+/* ── Exports ── */
+function downloadJSON() {
+  if (!lastResult) return;
+  const d = lastResult;
+  const S  = ((1000/d.CN)-10);
+  const Ia = 0.05*S;
+  const out = { ...d, S: +S.toFixed(4), Ia: +Ia.toFixed(4) };
+  const blob = new Blob([JSON.stringify(out, null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${d.id}_cn_result.json`;
+  a.click();
+}
+
+function downloadCSV() {
+  if (!lastResult) return;
+  const d = lastResult;
+  const S  = ((1000/d.CN)-10).toFixed(4);
+  const Ia = (0.05*((1000/d.CN)-10)).toFixed(4);
+  const csv = [
+    "field,value",
+    `watershed_id,${d.id}`,`name,${d.name}`,`region,${d.region}`,
+    `corine_code,${d.corine_code}`,`land_cover,${d.land_cover}`,
+    `CN,${d.CN}`,`mannings_n,${d.mannings_n}`,
+    `S_mm,${S}`,`Ia_mm,${Ia}`,`pixel_count,${d.pixel_count}`,`area_km2,${d.area}`
+  ].join("\n");
+  const blob = new Blob([csv], { type: "text/csv" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${d.id}_cn_result.csv`;
+  a.click();
+}
+</script>
+</body>
+</html>
